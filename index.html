@@ -293,7 +293,7 @@ tbody tr:last-child td{border-bottom:none}
    설정 — 여기만 바꾸면 됩니다
    ============================================================ */
 const API_URL = '';   // Apps Script 웹앱 URL (…/exec). 비워두면 샘플 데이터로 동작하는 데모 모드
-const MANAGERS = ['강동우','김태환','박영태','이중섭','이현민','임도형'];
+const MANAGERS = ['김태환','임도형','이중섭','이현민','신아름','강동우'];
 const STATUSES = [['진행 중','blue'],['보류','gray'],['완료','green']];
 const TYPES    = [['식품','red'],['비식품','blue']];
 const REFUNDS  = [['가능','green'],['불가능','yellow']];
@@ -429,7 +429,7 @@ function fillSelect(el, label, values, cur){
 }
 function renderFilterOptions(){
   const uniq = (f, base) => [...new Set((base || []).concat(S.rows.map(r => r[f]).filter(Boolean)))];
-  fillSelect($('fManager'), '담당자 전체', uniq('manager', MANAGERS).sort(), S.manager);
+  fillSelect($('fManager'), '담당자 전체', uniq('manager', MANAGERS), S.manager);
   fillSelect($('fType'), '유형 전체', uniq('type', TYPES.map(t => t[0])), S.type);
   fillSelect($('fCsType'), 'CS유형 전체', uniq('csType', CS_TYPES), S.csType);
   const months = [...new Set(S.rows.map(r => (r.date || '').slice(0,7)).filter(Boolean))].sort().reverse();
@@ -532,7 +532,7 @@ function renderDrawer(){
   $('dTitle').textContent = S.creating ? '새 CS 등록' : (r.store || 'CS 상세');
   const stores = [...new Set(S.rows.map(x => x.store).filter(Boolean))].sort();
   const items  = [...new Set(S.rows.map(x => x.csItem).filter(Boolean))].sort();
-  const managers = [...new Set(MANAGERS.concat(S.rows.map(x => x.manager).filter(Boolean)))];
+  const managers = MANAGERS;
   const csTypes = [...new Set(CS_TYPES.concat(S.rows.map(x => x.csType).filter(Boolean)))];
 
   $('dBody').innerHTML = `
@@ -929,13 +929,13 @@ function demoApi(action, d){
       ({ id, date, store, content, qty, type, refund, status, manager, csItem, csType, endDate: status === '완료' ? date : '', files: [], createdAt: date + ' 10:00', updatedAt: date + ' 15:00', updatedBy: manager, deleted: false });
     DEMO_DB = { rows: [
       mk('r1','2026-12-02','안산중앙점','쑥 호두과자 중량 불량 — 개당 중량이 기준보다 가볍다는 고객 문의','51','식품','가능','진행 중','김태환','호두과자','품질'),
-      mk('r2','2026-12-01','화곡역점','20개입 박스 안쪽 접착 불량으로 박스가 벌어짐','30ea','비식품','가능','진행 중','박영태','20개입박스','불량'),
+      mk('r2','2026-12-01','화곡역점','20개입 박스 안쪽 접착 불량으로 박스가 벌어짐','30ea','비식품','가능','진행 중','신아름','20개입박스','불량'),
       mk('r3','2026-11-28','은평역촌점','밤 호두과자에서 이물질(비닐 조각) 발견','1ea','식품','가능','보류','강동우','밤호두과자','이물질'),
       mk('r4','2026-11-20','강동상일점','호두육포 패키지 불량 (실링 터짐)','7','식품','가능','완료','김태환','호두육포','품질'),
       mk('r5','2026-11-14','동해이도점','그래놀라 패키지 불량','3','식품','불가능','완료','이중섭','그래놀라','품질'),
       mk('r6','2026-11-08','양산범어점','보냉백 위쪽 접선 부분 불량','1','비식품','불가능','완료','이현민','보냉백','불량'),
       mk('r7','2026-10-22','김천점','청사과버터 이물질 건','3 pk','식품','불가능','완료','임도형','청사과버터','이물질'),
-      mk('r8','2026-10-15','서울목동점','호두 곰팡이 발생','1box','식품','가능','완료','박영태','호두','이물질')
+      mk('r8','2026-10-15','서울목동점','호두 곰팡이 발생','1box','식품','가능','완료','신아름','호두','이물질')
     ], comments: [
       { id:'c1', csId:'r1', author:'김태환', content:'점주님께 해당 로트 번호 사진 요청드렸습니다.', createdAt:'2026-12-02 11:20' },
       { id:'c2', csId:'r1', author:'지원팀 한은영', content:'R&D 쪽에 중량 기준 확인 요청해 두었어요.', createdAt:'2026-12-02 14:05' },

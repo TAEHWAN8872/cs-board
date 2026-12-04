@@ -429,7 +429,7 @@ function fillSelect(el, label, values, cur){
 }
 function renderFilterOptions(){
   const uniq = (f, base) => [...new Set((base || []).concat(S.rows.map(r => r[f]).filter(Boolean)))];
-  fillSelect($('fManager'), '담당자 전체', uniq('manager', MANAGERS), S.manager);
+  fillSelect($('fManager'), '담당자 전체', MANAGERS, S.manager);
   fillSelect($('fType'), '유형 전체', uniq('type', TYPES.map(t => t[0])), S.type);
   fillSelect($('fCsType'), 'CS유형 전체', uniq('csType', CS_TYPES), S.csType);
   const months = [...new Set(S.rows.map(r => (r.date || '').slice(0,7)).filter(Boolean))].sort().reverse();

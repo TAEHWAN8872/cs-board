@@ -302,7 +302,8 @@ const AUTO_REFRESH_MS = 120000;   // 화면을 보고 있을 때 2분마다 자�
 const MAX_IMG = 1600;             // 업로드 전 사진 긴 변 최대 px
 
 /* ============================================================ */
-const DEMO = !API_URL;
+const IN_GAS = typeof google !== 'undefined' && google.script && google.script.run;   // /exec 주소(Apps Script 안)에서 열렸는지
+const DEMO = !API_URL && !IN_GAS;
 const CACHE_KEY = 'csboard_cache_v2';
 const LS = {
   get(k, d){ try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
@@ -335,11 +336,19 @@ const pin = () => LS.get('csboard_pin', '');
 /* ── 서버 통신 ───────────────────────── */
 async function api(action, data){
   if (DEMO) return demoApi(action, data || {});
+  if (IN_GAS) return gasApi(action, data);
   const body = JSON.stringify(Object.assign({ action, pin: pin(), user: me() }, data || {}));
   let res;
+  const ctrl = new AbortController();
+  const limit = action === 'upload' ? 90000 : 30000;
+  const timer = setTimeout(() => ctrl.abort(), limit);
   try {
-    res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, redirect: 'follow' });
-  } catch (e) { throw new Error('네트워크 연결을 확인해 주세요'); }
+    res = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body, redirect: 'follow', signal: ctrl.signal });
+  } catch (e) {
+    clearTimeout(timer);
+    throw new Error(e.name === 'AbortError' ? `서버 응답이 ${limit/1000}초 넘게 없어요` : '서버에 연결하지 못했어요 (회사 네트워크/보안 프로그램 확인)');
+  }
+  clearTimeout(timer);
   let j;
   try { j = await res.json(); } catch (e) { throw new Error('서버 응답을 읽지 못했어요 (배포 설정 확인)'); }
   if (!j.success){
@@ -349,6 +358,27 @@ async function api(action, data){
     throw err;
   }
   return j;
+}
+
+function gasApi(action, data){
+  const payload = JSON.stringify(Object.assign({ action, pin: pin(), user: me() }, data || {}));
+  const limit = action === 'upload' ? 90000 : 30000;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`서버 응답이 ${limit/1000}초 넘게 없어요`)), limit);
+    google.script.run
+      .withSuccessHandler(txt => {
+        clearTimeout(timer);
+        let j; try { j = typeof txt === 'string' ? JSON.parse(txt) : txt; } catch (e) { return reject(new Error('서버 응답을 읽지 못했어요')); }
+        if (!j || !j.success){
+          const err = new Error((j && j.error) || '오류'); err.code = j && j.code;
+          if (err.code === 'PIN') showPin();
+          return reject(err);
+        }
+        resolve(j);
+      })
+      .withFailureHandler(e => { clearTimeout(timer); reject(new Error((e && e.message) || String(e))); })
+      .apiCall(payload);
+  });
 }
 
 /* ── 데이터 불러오기 ─────────────────── */
@@ -373,7 +403,7 @@ async function load(){
   } catch (e) {
     S.syncErr = e.code === 'PIN' ? false : e.message;
   } finally {
-    S.loading = false; renderSync();
+    S.loading = false; renderSync(); if (!S.rows.length) renderList();
   }
 }
 
@@ -452,7 +482,7 @@ function renderList(){
   $('result').textContent = filtered ? `${list.length}건 / ${total}건` : `${list.length}건`;
 
   if (!list.length){
-    const msg = !S.lastSync && !S.rows.length ? '<b>불러오는 중…</b>'
+    const msg = !S.lastSync && !S.rows.length ? (S.syncErr ? `<b>⚠ 목록을 불러오지 못했어요</b>${esc(S.syncErr)}<br><br><button class="btn" onclick="load()">다시 시도</button>` : '<b>불러오는 중…</b>')
       : filtered ? '<b>조건에 맞는 CS가 없어요</b>필터나 검색어를 바꿔 보세요'
       : S.tab === 'trash' ? '<b>휴지통이 비어 있어요</b>' : '<b>등록된 CS가 없어요</b>오른쪽 위 ‘CS 등록’으로 추가해 보세요';
     $('tbody').innerHTML = `<tr><td colspan="10" class="empty">${msg}</td></tr>`;
@@ -770,13 +800,24 @@ function closeLb(){ $('lb').classList.remove('show'); S.lb = null; }
 async function addComment(){
   const ta = $('cmtIn'); const text = ta.value.trim(); if (!text) return;
   if (!me()){ showName(addComment); return; }
-  const id = S.openId; const btn = $('cmtBtn'); btn.disabled = true;
+  const id = S.openId; const btn = $('cmtBtn'); btn.disabled = true; btn.textContent = '등록 중…'; ta.disabled = true;
+  const done = () => { saveCache(); if (S.openId === id) renderComments(); renderList(); setTimeout(() => $('cmtIn') && $('cmtIn').focus(), 0); };
   try {
     const res = await api('addComment', { csId: id, author: me(), content: text });
     (S.comments[id] = S.comments[id] || []).push(res.comment);
-    saveCache(); renderComments(); renderList();
-    setTimeout(() => $('cmtIn') && $('cmtIn').focus(), 0);
-  } catch (e) { toast('댓글 등록 실패: ' + e.message, 'err'); btn.disabled = false; }
+    done();
+  } catch (e) {
+    // 응답만 못 받고 실제로는 저장됐을 수 있어서 한 번 다시 불러와 확인
+    S.loading = false; await load();
+    const saved = (S.comments[id] || []).some(c => c.author === me() && c.content.trim() === text);
+    if (saved){ done(); toast('댓글이 저장됐어요'); }
+    else {
+      const b = $('cmtBtn'), t = $('cmtIn');
+      if (b){ b.disabled = false; b.textContent = '등록'; }
+      if (t){ t.disabled = false; t.value = text; }
+      toast('댓글 등록 실패: ' + e.message, 'err');
+    }
+  }
 }
 async function deleteComment(cid){
   if (!confirm('댓글을 삭제할까요?')) return;
